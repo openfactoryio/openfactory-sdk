@@ -64,14 +64,45 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push Docker image
+      - name: Build Docker image
         uses: docker/build-push-action@v7
         with:
           context: ./.devcontainer
           file: ./.devcontainer/Dockerfile
-          push: true
+          load: true
+          push: false
           build-args: |
             PYTHON_BASE_IMAGE=${{ matrix.image.base }}
           tags: |
             ${{ env.TAGS }}
             ${{ env.TAGS_LATEST }}
+
+      - name: Validate Python tooling
+        shell: bash
+        run: |
+          for user in root vscode; do
+            echo "Testing Python tooling as $user..."
+
+            docker run --rm --user "$user" --entrypoint bash \
+              "$TAGS" -ec '
+                whoami
+                python --version
+                command -v pip
+                pip --version
+                python -m pip --version
+
+                test "$(command -v pip)" = "/usr/local/bin/pip"
+                test "$(pip --version)" = "$(python -m pip --version)"
+
+                python -c "import pip, sysconfig; from pathlib import Path; assert Path(pip.__file__).is_relative_to(sysconfig.get_path(\"purelib\"))"
+              '
+          done
+
+      - name: Push validated Docker image
+        shell: bash
+        run: |
+          docker push "$TAGS"
+
+          if [ -n "$TAGS_LATEST" ]; then
+            docker push "$TAGS_LATEST"
+          fi
